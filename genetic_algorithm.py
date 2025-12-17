@@ -4,96 +4,85 @@ from snake import Snake
 from neural_network import NeuralNetwork
 
 class GeneticAlgorithm:
-
-
-    def __init__(self, size=50, mutation_rate=0.05, crossover_rate=0.8, elite_ratio=0.1):
-
-
+    def __init__(self, size=50):
         self.size = size
         self.population = [Snake() for _ in range(size)]
         self.generation = 1
         self.best_fitness = 0
         self.history = []
 
-        self.mutation_rate = mutation_rate
-        self.crossover_rate = crossover_rate
-        self.elite_ratio = elite_ratio
-
     def evaluate(self):
-
-
+        from game import Game
+        
+        # On simule le jeu pour tous les serpents (sauf celui qui a déjà joué via main.py si c'est le cas)
+        # Mais pour être sûr, on vérifie s'ils sont en vie.
+        # Le main.py joue population[0].
+        # Donc pour les autres, on doit simuler.
+        
         for snake in self.population:
-            score = snake.score
-            steps = snake.steps
-            alive_time = snake.alive_time
-
-            # Normalisation
-            score_norm = score / 10
-            time_norm = alive_time / 500
-            efficiency = score / max(1, steps)
-
-            # Fitness finale pondérée
-            snake.fitness = (
-                0.6 * score_norm +
-                0.3 * time_norm +
-                0.1 * efficiency
-            )
-
-            if snake.fitness > self.best_fitness:
-                self.best_fitness = snake.fitness
-
+            if not snake.alive:
+                snake.calculate_fitness()
+                continue
+                
+            # Pour ceux qui n'ont pas joué (alive=True), on lance une simulation sans affichage
+            game = Game(snake)
+            # Limite de sécurité pour éviter les boucles infinies si le snake tourne en rond indéfiniment sans mourir
+            # Mais Snake.move a une limite steps_without_food > 120 -> alive=False
+            while snake.alive:
+                game.update()
+            
+            snake.calculate_fitness()
+            
+        # Tri de la population par fitness décroissante
+        self.population.sort(key=lambda s: s.fitness, reverse=True)
+        
+        # Mise à jour des stats
+        self.best_fitness = self.population[0].fitness
         self.history.append(self.best_fitness)
-
-        return True
+        
+        return self.population[0]
 
     def select(self):
-
         selected = []
-
-        # Élites
-        elite_count = int(self.elite_ratio * self.size)
-        elites = sorted(self.population, key=lambda s: s.fitness, reverse=True)[:elite_count]
-        selected.extend(elites)
-
-        # Tournois
-        while len(selected) < self.size:
-            tournament = random.sample(self.population, 3)
-            winner = max(tournament, key=lambda s: s.fitness)
-            selected.append(winner)
-
+        # On garde les meilleurs (Elitisme est fait dans reproduce, mais ici on sélectionne des parents)
+        # Sélection par tournoi
+        n_select = self.size
+        
+        for _ in range(n_select):
+            # Tournoi de taille 3
+            aspirants = [random.choice(self.population) for _ in range(3)]
+            best_aspirant = max(aspirants, key=lambda s: s.fitness)
+            selected.append(best_aspirant)
+            
         return selected
 
     def reproduce(self, selected):
-
-
         new_population = []
-
-        elite_count = int(self.elite_ratio * self.size)
-        new_population.extend(selected[:elite_count])
-
+        
+        # 1. Elitisme : on garde le meilleur de la génération précédente tel quel
+        best_snake = self.population[0]
+        # On doit créer une COPIE ou un nouveau serpent avec les mêmes poids
+        # Sinon en réinitialisant le snake dans le futur, on risque de perdre l'état ?
+        # Snake.reset() remet à zéro les positions mais garde le network.
+        # Donc on peut réutiliser une nouvelle instance avec le mêm network.
+        elite = Snake(network=best_snake.network)
+        new_population.append(elite)
+        
+        # 2. Reproduction pour le reste
         while len(new_population) < self.size:
-            parent1, parent2 = random.sample(selected, 2)
-
-            child = Snake()
-            child_weights = []
-
-            for w1, w2 in zip(parent1.brain.get_weights(), parent2.brain.get_weights()):
-                # Croisement
-                if random.random() < self.crossover_rate:
-                    gene = w1
-                else:
-                    gene = w2
-
-                # Mutation
-                if random.random() < self.mutation_rate:
-                    gene += random.gauss(0, 0.1)
-
-                child_weights.append(gene)
-
-            child.brain.set_weights(child_weights)
-            new_population.append(child)
-
-        return new_population
+            parent1 = random.choice(selected)
+            parent2 = random.choice(selected)
+            
+            # Crossover
+            child_net = NeuralNetwork.crossover(parent1.network, parent2.network)
+            
+            # Mutation
+            child_net.mutate(rate=0.1) # Taux de mutation de 10%
+            
+            new_population.append(Snake(network=child_net))
+            
+        self.population = new_population
+        self.generation += 1
 
     # ======================================================
     # Partie Question 
