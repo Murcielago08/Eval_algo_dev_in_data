@@ -2,7 +2,7 @@
 import numpy as np
 
 class NeuralNetwork:
-    def __init__(self, input_nodes=13, hidden_nodes=16, output_nodes=4, weights=None):
+    def __init__(self, input_nodes=11, hidden_nodes=16, output_nodes=4, weights=None):
         self.input_nodes = input_nodes
         self.hidden_nodes = hidden_nodes
         self.output_nodes = output_nodes

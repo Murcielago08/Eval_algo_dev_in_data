@@ -59,34 +59,69 @@ class Snake:
         return False
 
     def get_vision(self, food):
-        hx, hy = self.get_head()
-        fx, fy = food
+        head = self.get_head()
+        
+        # Vérif collision
+        def is_unsafe(pt):
+            x, y = pt
+            if x < 0 or x >= GRID_WIDTH or y < 0 or y >= GRID_HEIGHT:
+                return True
+            if pt in self.positions:
+                return True
+            return False
 
+        # Directions relatives
+        try:    
+            dir_idx = DIRECTIONS.index(self.direction)
+        except ValueError:
+            dir_idx = 0
+            
+        straight_vec = self.direction
+        right_vec = DIRECTIONS[(dir_idx + 1) % 4]
+        left_vec = DIRECTIONS[(dir_idx - 1) % 4]
+        
+        point_straight = (head[0] + straight_vec[0], head[1] + straight_vec[1])
+        point_right = (head[0] + right_vec[0], head[1] + right_vec[1])
+        point_left = (head[0] + left_vec[0], head[1] + left_vec[1])
+        
+        # Danger (3)
+        danger_straight = 1 if is_unsafe(point_straight) else 0
+        danger_right = 1 if is_unsafe(point_right) else 0
+        danger_left = 1 if is_unsafe(point_left) else 0
+        
+        # Direction (4) - One Hot
+        dir_up = 1 if self.direction == (0, -1) else 0
+        dir_right = 1 if self.direction == (1, 0) else 0
+        dir_down = 1 if self.direction == (0, 1) else 0
+        dir_left = 1 if self.direction == (-1, 0) else 0
+        
+        # Nourriture (4) - Relative
+        food_left = 1 if food[0] < head[0] else 0
+        food_right = 1 if food[0] > head[0] else 0
+        food_up = 1 if food[1] < head[1] else 0
+        food_down = 1 if food[1] > head[1] else 0
+        
+        # Total 11 entrées
         vision = [
-            (fx - hx) / GRID_WIDTH,
-            (fy - hy) / GRID_HEIGHT
+            danger_straight, danger_right, danger_left,
+            dir_left, dir_right, dir_up, dir_down,
+            food_left, food_right, food_up, food_down
         ]
-
-        for dx, dy in DIRECTIONS:
-            nx, ny = (hx + dx) % GRID_WIDTH, (hy + dy) % GRID_HEIGHT
-            vision.append(1 if (nx, ny) in self.positions else 0)
-
-        for d in DIRECTIONS:
-            vision.append(1 if self.direction == d else 0)
-
-        vision.append(self.length / (GRID_WIDTH * GRID_HEIGHT))
-        vision += list(self.direction)
-
+        
         return vision
 
     def think(self, food):
         out = self.network.forward(self.get_vision(food))
+        # Choix direction absolue via réseau
         self.turn(DIRECTIONS[np.argmax(out)])
 
     def calculate_fitness(self):
-        self.fitness = (
-            self.score * 100
-            + self.steps * 0.1
-            - self.steps_without_food * 0.2
-        )
-        return max(0, self.fitness)
+        # Fitness intelligente :
+        # Bonus pomme, malus temps perdu
+        self.fitness = (self.score * 500) + (self.steps * 0.1) - (self.steps_without_food * 0.5)
+        
+        if self.score > 0:
+             self.fitness += 1000 # Bonus 1ère pomme
+             
+        self.fitness = max(0, self.fitness)
+        return self.fitness
